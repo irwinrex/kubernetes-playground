@@ -20,14 +20,15 @@ module "eks" {
   cluster_endpoint_public_access  = true
   cluster_endpoint_private_access = true
 
-  bootstrap_self_managed_addons = false
+  bootstrap_self_managed_addons = true
 
-  # Step 1: Enable default CNI & kube-proxy during bootstrap
+  # The following cluster_addons are explicitly disabled or commented out
+  # as they will be self-managed or replaced by Cilium.
   cluster_addons = {
-    coredns                = {}
-    vpc-cni                = {}     # <-- Enabled initially
-    kube-proxy             = {}     # <-- Enabled initially
-    eks-pod-identity-agent = {}
+    coredns                = { resolve_conflicts = "OVERWRITE" }
+    vpc-cni                = { enabled = false }
+    kube-proxy             = { enabled = false }
+    eks-pod-identity-agent = { resolve_conflicts = "OVERWRITE" }
   }
 
   eks_managed_node_groups = {
@@ -157,7 +158,7 @@ resource "helm_release" "cilium" {
       }
     ]
 
-    kubeProxyReplacement = true
+    kubeProxyReplacement = "strict"
 
     ipam = {
       mode = "eni"
@@ -182,6 +183,8 @@ resource "helm_release" "cilium" {
       enabled = true
     }
 
+
+
     bpf = {
       masquerade  = true
       hostRouting = true
@@ -190,6 +193,13 @@ resource "helm_release" "cilium" {
     loadBalancer = {
       algorithm = "maglev"
       mode      = "dsr"
+    }
+
+    k8sServiceHost = "${module.eks.cluster_endpoint}"
+    k8sServicePort = "443"
+    routingMode    = "direct"
+    cluster = {
+      name = "${local.env}-eks"
     }
 
     bandwidthManager = {
@@ -204,9 +214,40 @@ resource "helm_release" "cilium" {
   })]
 }
 
-# ----------------------------------------------------------------------------
-# NOTE: Once Cilium is deployed and healthy, you can disable aws-node & kube-proxy safely
-# - Set vpc-cni = { enabled = false }
-# - Set kube-proxy = { enabled = false }
-# - OR: kubectl delete ds aws-node/kube-proxy manually before next apply
-# ----------------------------------------------------------------------------
+# Self-managed EKS Pod Identity Agent installation using Helm
+
+# CoreDNS Helm chart
+resource "helm_release" "coredns" {
+  name       = "coredns"
+  repository = "https://coredns.github.io/helm"
+  chart      = "coredns"
+  namespace  = "kube-system"
+  version    = "1.40.0" # Updated to latest stable from https://github.com/coredns/helm
+
+  set {
+    name  = "replicaCount"
+    value = 1
+  }
+
+  depends_on = [
+    module.eks.cluster_id,
+    helm_release.cilium
+  ]
+}
+
+# EKS Pod Identity Agent
+resource "helm_release" "eks_pod_identity_agent" {
+  name       = "eks-pod-identity-agent"
+  repository = "https://aws.github.io/eks-charts"
+  chart      = "eks-pod-identity-agent"
+  namespace  = "kube-system"
+  version    = "0.1.0" # 📌 Check if there's a newer version at: https://github.com/aws/eks-charts/tree/master/stable/eks-pod-identity-agent
+
+  depends_on = [
+    module.eks.cluster_id,
+    helm_release.cilium
+  ]
+}
+
+
+
