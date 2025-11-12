@@ -22,7 +22,7 @@ echo "ℹ️ Using k0s version: ${K0S_VERSION}"
 K8S_API_HOST=$(hostname -i | awk '{print $1}')
 echo "ℹ️ Detected API server IP: ${K8S_API_HOST}"
 
-IPAM_MODE=${IPAM_MODE:-cluster-pool}
+IPAM_MODE=${IPAM_MODE:-eni}
 echo "ℹ️ Using IPAM mode: ${IPAM_MODE}"
 
 # --- Required tools ---
@@ -351,7 +351,9 @@ install_cilium() {
       --set ipv4NativeRoutingCIDR="${NATIVE_ROUTING_CIDR}" \
       --set clusterPoolIPv4PodCIDR="${CLUSTER_POOL_CIDR}" \
       --set clusterPoolIPv4MaskSize="${CLUSTER_POOL_MASK_SIZE}" \
-      --set bpf.masquerade=true \
+      --set bpf.masquerade=false \
+      --set enableIPv4Masquerade=false \
+      --set routingMode=native \
       --set hubble.enabled=true \
       --set hubble.metrics.enabled="{dns,drop,tcp,flow,icmp,http}" \
       --set hubble.relay.enabled=true \
@@ -375,7 +377,8 @@ install_cilium() {
       --set ipv4NativeRoutingCIDR="${NATIVE_ROUTING_CIDR}" \
       --set clusterPoolIPv4PodCIDR="${CLUSTER_POOL_CIDR}" \
       --set clusterPoolIPv4MaskSize="${CLUSTER_POOL_MASK_SIZE}" \
-      --set bpf.masquerade=true \
+      --set bpf.masquerade=false \
+      --set enableIPv4Masquerade=false \
       --set hubble.enabled=true \
       --set hubble.metrics.enabled="{dns,drop,tcp,flow,icmp,http}" \
       --set hubble.relay.enabled=true \
