@@ -1,0 +1,326 @@
+cluster:
+  name: ${cluster_name}
+  id: 0
+
+mtu: 8900
+privateNetworking: true
+
+authentication:
+  enabled: true
+  mutual:
+    spire:
+      enabled: true
+      install:
+        enabled: true
+        server:
+          dataStorage:
+            enabled: false
+          nodeSelector:
+            node-type: node-group
+          tolerations:
+            - key: node-type
+              operator: Equal
+              value: node-group
+              effect: NoSchedule
+            - key: node-type
+              operator: Equal
+              value: kptr-ondemand
+              effect: NoSchedule
+            - key: node-type
+              operator: Equal
+              value: kptr-mixed
+              effect: NoSchedule
+            - key: node.cilium.io/agent-not-ready
+              operator: Exists
+              effect: NoExecute
+          readinessProbe:
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+          livenessProbe:
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 512m
+              memory: 1Gi
+        agent:
+          tolerations:
+            - operator: Exists
+            - key: node.cilium.io/agent-not-ready
+              operator: Exists
+              effect: NoExecute
+            - key: node.kubernetes.io/not-ready
+              operator: Exists
+              effect: NoExecute
+            - key: node.cloudprovider.kubernetes.io/uninitialized
+              operator: Exists
+              effect: NoSchedule
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+
+kubeProxyReplacement: true
+k8sServiceHost: ${k8s_service_host}
+k8sServicePort: 443
+
+eni:
+  enabled: true
+  awsEnablePrefixDelegation: true
+  awsReleaseExcessIPs: true
+  iamRole: ${cni_role_arn}
+  subnetTags:
+    "kubernetes.io/cluster/${cluster_name}": "owned"
+  securityGroupTags:
+    "kubernetes.io/cluster/${cluster_name}": "owned"
+
+nodeSelector: {}
+
+ipam:
+  mode: eni
+
+routingMode: native
+ipv4NativeRoutingCIDR: ${vpc_cidr}
+ipv6NativeRoutingCIDR: ${ipv6_vpc_cidr}
+
+endpointRoutes:
+  enabled: true
+
+ipv6:
+  enabled: false
+
+encryption:
+  enabled: ${enable_wireguard}
+  type: wireguard
+  nodeEncryption: ${enable_node_encryption}
+  wireguard:
+    userspaceFallback: false
+
+bpf:
+  masquerade: true
+  hostRouting: true
+
+enableIPv4Masquerade: true
+enableIPv6Masquerade: false
+
+loadBalancer:
+  algorithm: maglev
+
+bandwidthManager:
+  enabled: true
+  bbr: true
+
+socketLB:
+  enabled: true
+
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+
+ingressController:
+  enabled: false
+
+gatewayAPI:
+  enabled: true
+
+hubble:
+  enabled: true
+  listenAddress: ":4244"
+  preferIpv6: false
+
+  tls:
+    enabled: true
+    auto:
+      enabled: true
+      method: cronJob
+      certValidityDuration: 365
+
+  relay:
+    enabled: true
+    dialTimeout: 30s
+    retryTimeout: 30s
+    nodeSelector:
+      node-type: node-group
+    tolerations:
+      - key: node-type
+        operator: Equal
+        value: node-group
+        effect: NoSchedule
+      - key: node-type
+        operator: Equal
+        value: kptr-ondemand
+        effect: NoSchedule
+      - key: node-type
+        operator: Equal
+        value: kptr-mixed
+        effect: NoSchedule
+      - key: node.cilium.io/agent-not-ready
+        operator: Exists
+        effect: NoExecute
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoSchedule
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoExecute
+      - key: node.cloudprovider.kubernetes.io/uninitialized
+        operator: Exists
+        effect: NoSchedule
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  ui:
+    enabled: false
+    tolerations:
+      - operator: Exists
+
+prometheus:
+  enabled: true
+
+serviceAccounts:
+  cilium:
+    name: cilium
+  operator:
+    name: cilium-operator
+  relay:
+    name: hubble-relay
+
+envoy:
+  tolerations:
+    - operator: Exists
+    - key: node.cilium.io/agent-not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.cloudprovider.kubernetes.io/uninitialized
+      operator: Exists
+      effect: NoSchedule
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+tolerations:
+  - operator: Exists
+  - key: node.cilium.io/agent-not-ready
+    operator: Exists
+    effect: NoExecute
+  - key: node.kubernetes.io/not-ready
+    operator: Exists
+    effect: NoSchedule
+  - key: node.kubernetes.io/not-ready
+    operator: Exists
+    effect: NoExecute
+  - key: node.cloudprovider.kubernetes.io/uninitialized
+    operator: Exists
+    effect: NoSchedule
+
+operator:
+  replicas: 2
+  nodeSelector:
+    node-type: node-group
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: io.cilium/app
+                  operator: In
+                  values:
+                    - operator
+            topologyKey: kubernetes.io/hostname
+  extraEnv:
+    - name: AWS_REGION
+      value: ${aws_region}
+    - name: AWS_DEFAULT_REGION
+      value: ${aws_region}
+    - name: AWS_STS_REGIONAL_ENDPOINTS
+      value: "regional"
+  tolerations:
+    - key: node-type
+      operator: Equal
+      value: node-group
+      effect: NoSchedule
+    - key: node-type
+      operator: Equal
+      value: kptr-ondemand
+      effect: NoSchedule
+    - key: node-type
+      operator: Equal
+      value: kptr-mixed
+      effect: NoSchedule
+    - key: node.cilium.io/agent-not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.cloudprovider.kubernetes.io/uninitialized
+      operator: Exists
+      effect: NoSchedule
+  prometheus:
+    enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+certgen:
+  tolerations:
+    - operator: Exists
+    - key: node.cilium.io/agent-not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.cloudprovider.kubernetes.io/uninitialized
+      operator: Exists
+      effect: NoSchedule
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1024Mi

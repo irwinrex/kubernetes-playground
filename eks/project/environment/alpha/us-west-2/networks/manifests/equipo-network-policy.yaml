@@ -1,0 +1,35 @@
+apiVersion: "cilium.io/v2"
+kind: CiliumNetworkPolicy
+metadata:
+  name: "equipo-network-policy"
+  namespace: "equipo"
+spec:
+  description: "Namespace-scoped micro-segmentation for Equipo applications"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: equipo
+  ingress:
+    # 1. Allow traffic from the Cilium Gateway (North-South)
+    # Gateway pods run in kube-system namespace
+    - fromEndpoints:
+      - matchLabels:
+          "k8s:io.kubernetes.pod.namespace": kube-system
+          "io.cilium.gateway/name": aws-nlb-gateway
+      authentication:
+        mode: "required"
+      toPorts:
+      - ports:
+        - port: "8000"
+          protocol: TCP
+
+    # 2. Allow Pod-to-Pod within the namespace (East-West)
+    # This enforces mandatory mTLS for internal communication
+    - fromEndpoints:
+      - matchLabels:
+          "k8s:io.kubernetes.pod.namespace": equipo
+      authentication:
+        mode: "required"
+      toPorts:
+      - ports:
+        - port: "8000"
+          protocol: TCP

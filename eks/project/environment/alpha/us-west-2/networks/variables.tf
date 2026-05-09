@@ -1,0 +1,1 @@
+# network layer variables placeholder

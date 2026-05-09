@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${app_name}
+  namespace: ${app_namespace}
+  labels:
+    app.kubernetes.io/name: ${app_name}
+    app.kubernetes.io/part-of: ${part_of}
+spec:
+  replicas: ${replicas}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ${app_name}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ${app_name}
+        app.kubernetes.io/part-of: ${part_of}
+    spec:
+      containers:
+        - name: app
+          image: ${image_url}
+          ports:
+            - containerPort: ${container_port}
+              name: http
+%{ if length(env_vars) > 0 }
+          env:
+%{ for key, value in env_vars }
+            - name: ${key}
+              value: "${value}"
+%{ endfor }
+%{ endif }
+          resources:
+            requests:
+              cpu: "${cpu_request}"
+              memory: "${memory_request}"
+            limits:
+              cpu: "${cpu_limit}"
+              memory: "${memory_limit}"
+          readinessProbe:
+            httpGet:
+              path: ${readiness_path}
+              port: http
+            initialDelaySeconds: ${readiness_initial_delay}
+            periodSeconds: ${readiness_period}
+          livenessProbe:
+            httpGet:
+              path: ${liveness_path}
+              port: http
+            initialDelaySeconds: ${liveness_initial_delay}
+            periodSeconds: ${liveness_period}
+%{ if length(tolerations) > 0 }
+      tolerations:
+%{ for t in tolerations }
+        - key: "${t.key}"
+          %{ if lookup(t, "value", null) != null }value: "${t.value}"%{ endif }
+          operator: "${lookup(t, "operator", "Equal")}"
+          effect: "${t.effect}"
+%{ endfor }
+%{ endif }
+%{ if length(node_selector) > 0 }
+      nodeSelector:
+%{ for key, value in node_selector }
+        ${key}: "${value}"
+%{ endfor }
+%{ endif }

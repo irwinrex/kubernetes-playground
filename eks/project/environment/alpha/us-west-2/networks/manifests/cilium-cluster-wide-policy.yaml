@@ -1,0 +1,156 @@
+apiVersion: "cilium.io/v2"
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: "cilium-cluster-wide-policy"
+  labels:
+    app.kubernetes.io/managed-by: argocd
+    policy.security/tier: baseline
+    policy.security/reviewed: "2026-05-05"
+spec:
+  description: "Hardened zero-trust baseline foundations for EKS + Cilium eBPF + Hubble + WireGuard"
+  endpointSelector:
+    matchExpressions:
+      - {key: io.kubernetes.pod.namespace, operator: NotIn, values: [kube-system, cilium-spire, karpenter]}
+
+  egress:
+  # 1. DNS Resolution
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": kube-system
+        "k8s:k8s-app": kube-dns
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: UDP
+      rules:
+        dns:
+        - matchPattern: "*"
+
+  # 2. Node-Local Services (Cilium Health, WireGuard, Hubble, Kubelet)
+  - toEndpoints:
+    - matchLabels:
+        "reserved:host": ""
+    toPorts:
+    - ports:
+      - port: "4240"   # Cilium health
+        protocol: TCP
+      - port: "51871"  # WireGuard
+        protocol: UDP
+      - port: "4244"   # Hubble Relay
+        protocol: TCP
+      - port: "4245"   # Hubble Peer
+        protocol: TCP
+      - port: "10250"  # Kubelet API
+        protocol: TCP
+
+  # 3. Kubernetes Control Plane (API Server)
+  - toServices:
+    - k8sService:
+        serviceName: kubernetes
+        namespace: default
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+
+  # 4. AWS Regional Management APIs (HTTPS)
+  - toFQDNs:
+    - matchPattern: "*.dkr.ecr.us-west-2.amazonaws.com"
+    - matchPattern: "api.ecr.us-west-2.amazonaws.com"
+    - matchPattern: "*.s3.amazonaws.com"
+    - matchPattern: "*.s3.us-west-2.amazonaws.com"
+    - matchPattern: "*.eks.amazonaws.com"
+    - matchPattern: "eks.amazonaws.com"
+    - matchPattern: "ec2.us-west-2.amazonaws.com"
+    - matchPattern: "sts.amazonaws.com"
+    - matchPattern: "sts.us-west-2.amazonaws.com"
+    - matchPattern: "*.rds.amazonaws.com"
+    - matchPattern: "*.rds.us-west-2.amazonaws.com"
+    - matchPattern: "secretsmanager.us-west-2.amazonaws.com"
+    - matchPattern: "ssm.us-west-2.amazonaws.com"
+    - matchPattern: "pricing.us-east-1.amazonaws.com"
+    - matchPattern: "iam.amazonaws.com"
+    - matchPattern: "*.sqs.us-west-2.amazonaws.com"
+    - matchPattern: "autoscaling.us-west-2.amazonaws.com"
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+
+  # 5. Database Data Planes (RDS)
+  - toFQDNs:
+    - matchPattern: "*.rds.amazonaws.com"
+    - matchPattern: "*.rds.us-west-2.amazonaws.com"
+    toPorts:
+    - ports:
+      - port: "5432"
+        protocol: TCP   # PostgreSQL
+      - port: "3306"
+        protocol: TCP   # MySQL
+
+  # 6. Cloud Foundation (Metadata & NTP)
+  - toCIDRs:
+    - "169.254.169.254/32" # IMDSv2
+    - "fd00:ec2::254/128"  # IPv6 IMDSv2
+    - "169.254.169.123/32" # Amazon Time Sync
+    toFQDNs:
+    - matchPattern: "time.aws.amazon.com"
+    toPorts:
+    - ports:
+      - port: "80"
+        protocol: TCP
+      - port: "123"
+        protocol: UDP
+
+  # 7. Internal Pod-to-Pod Traffic (Mandatory mTLS)
+  - toEndpoints:
+    - matchExpressions:
+        - {key: io.kubernetes.pod.namespace, operator: NotIn, values: [kube-system, cilium-spire, karpenter]}
+    authentication:
+      mode: "required"
+
+  # 8. Hubble Relay Proxying
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": kube-system
+        "k8s:k8s-app": hubble-relay
+    toPorts:
+    - ports:
+      - port: "9675"
+        protocol: TCP
+
+  # 9. Global Internet Egress (Fallback)
+  - toCIDRs:
+    - "0.0.0.0/0"
+    - "::/0"
+
+  ingress:
+  # 1. Kubernetes Health Probes (from Node)
+  - fromEntities:
+    - host
+    - remote-node
+
+  # 2. System Management Traffic (non-mTLS, Infrastructure only)
+  - fromEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": kube-system
+    toPorts:
+    - ports:
+      - port: "80"
+        protocol: TCP
+      - port: "443"
+        protocol: TCP
+      - port: "10255" # Kubelet Read-Only (Health/Metrics)
+        protocol: TCP
+
+  # 3. Cilium Gateway to Application (Mandatory mTLS)
+  - fromEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": kube-system
+        "io.cilium.gateway/name": "aws-nlb-gateway"
+    toPorts:
+    - ports:
+      - port: "8000" # Equipo Application Port
+        protocol: TCP
+    authentication:
+      mode: "required"

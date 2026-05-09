@@ -1,0 +1,21 @@
+%{ for route in http_routes ~}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ${route.service_name}-route
+  namespace: ${route.namespace}
+spec:
+  parentRefs:
+    - name: aws-nlb-gateway
+      namespace: kube-system
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: ${route.path_prefix}
+      backendRefs:
+        - name: ${route.service_name}
+          namespace: ${route.namespace}
+          port: ${route.port}
+%{ endfor ~}
